@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Codec/API probe for the VIDAA odin webview. Open on the TV at
+     http://127.0.0.1:8770/probe.html — results render on screen.
+     Decides whether Vela playback needs the stock engine (WebCodecs/MSE),
+     native HLS, or a plain-<video> fallback player (video.js or otherwise). -->
+<meta charset="utf-8"><title>probe</title>
+<body style="background:#111;color:#eee;font:22px monospace;padding:30px">
+<h1 style="font-size:28px">VIDAA webview probe</h1>
+<pre id="out">running…</pre>
+<script>
+var L = [];
+function log(k, v) { L.push(k + ": " + v); }
+try {
+  log("UA", navigator.userAgent);
+  log("WebCodecs VideoDecoder", typeof VideoDecoder === "function");
+  log("WebGPU navigator.gpu", !!navigator.gpu);
+  log("MediaSource", typeof MediaSource === "function");
+  log("ManagedMediaSource", typeof ManagedMediaSource === "function");
+  var v = document.createElement("video");
+  var m = {
+    "h264 mp4":  'video/mp4; codecs="avc1.640028"',
+    "h264 hi":   'video/mp4; codecs="avc1.64001f"',
+    "hevc mp4":  'video/mp4; codecs="hvc1.1.6.L120.90"',
+    "hev1":      'video/mp4; codecs="hev1.1.6.L120.90"',
+    "av1 mp4":   'video/mp4; codecs="av01.0.08M.08"',
+    "vp9 webm":  'video/webm; codecs="vp09.00.10.08"',
+    "aac mp4":   'audio/mp4; codecs="mp4a.40.2"',
+    "ac3 mp4":   'audio/mp4; codecs="ac-3"',
+    "eac3 mp4":  'audio/mp4; codecs="ec-3"',
+    "HLS native":'application/vnd.apple.mpegurl'
+  };
+  for (var k in m) log("canPlay " + k, JSON.stringify(v.canPlayType(m[k])));
+  if (typeof MediaSource === "function") {
+    var s = {
+      "mse h264":  'video/mp4; codecs="avc1.640028"',
+      "mse hevc":  'video/mp4; codecs="hvc1.1.6.L120.90"',
+      "mse av1":   'video/mp4; codecs="av01.0.08M.08"',
+      "mse vp9":   'video/webm; codecs="vp09.00.10.08"',
+      "mse aac":   'audio/mp4; codecs="mp4a.40.2"',
+      "mse ac3":   'audio/mp4; codecs="ac-3"'
+    };
+    for (var k2 in s) { try { log(k2, MediaSource.isTypeSupported(s[k2])); } catch (e) { log(k2, "ERR " + e.message); } }
+  }
+  log("WASM", typeof WebAssembly === "object");
+  log("AudioWorklet", typeof AudioWorkletNode === "function");
+  log("VTTCue", typeof VTTCue === "function");
+} catch (e) { L.push("FATAL " + e); }
+document.getElementById("out").textContent = L.join("\n");
+// Also stash results where the bridge can serve them back if asked.
+try { window.__probeResult = L.join("\n"); } catch (_) {}
+</script>
+</body>

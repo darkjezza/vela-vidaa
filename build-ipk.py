@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Build vela-dev.ipk — a VIDAA package that registers the Vela Dev tile.
+"""Build vela-dev.ipk — a VIDAA package that installs Vela Dev as a
+locally-hosted TV app.
 
-Payload (installed to /):
-  APPS/launcher/iconcache/veladev.img  + .type — tile icon via the on-TV
-      alvidaa bridge (http://127.0.0.1:8770/icon/vela-dev, works offline)
-  APPS/launcher/vela-dev.png — tile icon for the native launcher staging
-  APPS/launcher/tvnav/tv-nav.js — refresh the staged nav layer
+Payload (extracted under /APPS/pkgs/, moved by postinst):
+  APPS/vela-dist/** — the exported web bundle (apps/vela/dist), so the app
+      shell loads from flash instead of WAN
+  APPS/vela-host/vela-host.js — phoenix-node static+proxy server on
+      127.0.0.1:8771 (statics local, /vela/v0/ + /vela/player/ proxied to
+      ETHER_UPSTREAM over TLS; release builds treat page origin as Ether,
+      so same-origin proxying needs no CORS)
+  services/vela_host/index.js — jsservice wrapper (autoStart+keepAlive) so
+      vela-host comes up at boot the same way re_sshd rides
 
-postinst merges one entry into /APPS/websdk/Appinfo.json using only
-grep/sed/printf (the TV's jq is a broken shared-lib build). Removing a
-stale vela-dev entry and appending makes reinstalls update-in-place.
+postinst merges the tile into /APPS/websdk/Appinfo.json (grep/sed/printf
+only — the TV's jq is broken), adds the serviceList.json entry idempotently,
+and launches vela-host immediately via the phoenix runtime.
 
-Usage: python build-ipk.py [target-url]   ->  dist/vela-dev.ipk
+Usage: python build-ipk.py [upstream]   ->  dist/vela-dev.ipk
 """
 import io, os, sys, tarfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-URL = sys.argv[1] if len(sys.argv) > 1 else "https://vela-dev.spiritnetworks.org/vela?tv=1"
+DIST = os.path.join(HERE, "..", "vela", "apps", "vela", "dist")
+UPSTREAM = sys.argv[1] if len(sys.argv) > 1 else "vela.spiritnetworks.org"
+TILE_URL = "http://127.0.0.1:8771/vela/?tv=1"
 ICON_URL = "http://127.0.0.1:8770/vela-dev.png"  # staged on-TV, matches vela/stremio tiles
 PKG = "vela-dev"
 OUT = os.path.join(HERE, "dist", "vela-dev.ipk")
@@ -24,16 +31,19 @@ OUT = os.path.join(HERE, "dist", "vela-dev.ipk")
 # launcher while ~15 KB staged PNGs do — keep the tile image in the same league.
 ICON_PNG = os.path.join(HERE, "vela-dev.png")
 TVNAV_JS = os.path.join(HERE, "tv-nav.js")
+VELA_HOST_JS = os.path.join(HERE, "vela-host.js")
+SERVICE_INDEX_JS = os.path.join(HERE, "service-index.js")
+SVC_DIR = "APPS/pkgs/tv.vidaa.jsservice.basic/current/services/vela_host"
 
 CONTROL = f"""Package: {PKG}
-Version: 1.1.1
+Version: 1.2.0
 Architecture: all
 AppId: {PKG}
 AppName: Vela Dev
 Section: ns
 Priority: optional
 Maintainer: vela-vidaa
-Description: Vela fork tile -> {URL}
+Description: Vela fork tile -> {TILE_URL} (local host, upstream {UPSTREAM})
 Format: 1
 Persistent: false
 PackageType: Entry
@@ -43,19 +53,47 @@ Installed-Size: 300
 
 # IconURL is loopback: the websdk tile's icon fetch happens on-device.
 POSTINST = f"""#!/bin/sh
-# Register the Vela Dev browser-app entry in websdk/Appinfo.json.
-# No jq (broken on this unit) — grep/sed/printf only. Reinstall removes any
-# old vela-dev entry then appends the current one (update-in-place).
+# Install vela-dist + vela-host, register the tile + jsservice, start the host.
+# No jq (broken on this unit) — grep/sed/printf only.
+export PATH=/usr/local/bin:/bin:/usr/bin:/sbin:/usr/sbin:/opt/bin
 T=/APPS/websdk/Appinfo.json
 ID={PKG}
-URL='{URL}'
+URL='{TILE_URL}'
 ICON='{ICON_URL}'
+
 # opkg extracts data.tar under /APPS/pkgs/ — move payload into place.
-SRC=/APPS/pkgs/APPS/launcher
 for f in iconcache/veladev.img iconcache/veladev.type vela-dev.png tvnav/tv-nav.js; do
-  [ -f "$SRC/$f" ] && mv -f "$SRC/$f" "/APPS/launcher/$f"
+  [ -f "/APPS/pkgs/APPS/launcher/$f" ] && mv -f "/APPS/pkgs/APPS/launcher/$f" "/APPS/launcher/$f"
 done
-rm -rf /APPS/pkgs/APPS/launcher 2>/dev/null
+if [ -d /APPS/pkgs/APPS/vela-dist ]; then
+  mkdir -p /APPS/vela-dist
+  cp -fR /APPS/pkgs/APPS/vela-dist/. /APPS/vela-dist/
+  chmod -R a+r /APPS/vela-dist
+fi
+if [ -f /APPS/pkgs/APPS/vela-host/vela-host.js ]; then
+  mkdir -p /APPS/vela-host
+  mv -f /APPS/pkgs/APPS/vela-host/vela-host.js /APPS/vela-host/vela-host.js
+  chmod 755 /APPS/vela-host /APPS/vela-host/vela-host.js
+fi
+if [ -f /APPS/pkgs/{SVC_DIR}/index.js ]; then
+  mkdir -p "/{SVC_DIR}"
+  mv -f "/APPS/pkgs/{SVC_DIR}/index.js" "/{SVC_DIR}/index.js"
+  chmod 644 "/{SVC_DIR}/index.js"
+fi
+rm -rf /APPS/pkgs/APPS 2>/dev/null
+
+# jsservice entry (boot start + keep-alive), idempotent.
+SL=/APPS/pkgs/tv.vidaa.jsservice.basic/current/services/serviceList.json
+if [ -f "$SL" ] && ! grep -q '"vela_host"' "$SL"; then
+  sed 's|]$|,\\n    {{\\"id\\":\\"vela_host\\",\\"autoStart\\":true,\\"isKeepAlive\\":true}}\\n]|' "$SL" > "$SL.new" \\
+    && [ -s "$SL.new" ] && cat "$SL.new" > "$SL" && rm -f "$SL.new"
+fi
+
+# Start vela-host now (port 8771 = 0x2243) if not already listening.
+if ! grep -qE '(00000000|0100007F):2243[[:space:]]' /proc/net/tcp 2>/dev/null; then
+  busybox setsid sh -c 'LD_LIBRARY_PATH=/lib:/usr/local/lib:/basic/lib exec /opt/pkgs/tv.vidaa.app.phoenix/bin/phoenix /APPS/vela-host/vela-host.js' \\
+      > /tmp/vela-host.out 2>&1 < /dev/null &
+fi
 
 ENTRY="{{\\"Id\\":\\"$ID\\",\\"AppName\\":\\"Vela Dev\\",\\"Title\\":\\"Vela Dev\\",\\"URL\\":\\"$URL\\",\\"StartCommand\\":\\"$URL\\",\\"IconURL\\":\\"$ICON\\",\\"Icon_96\\":\\"$ICON\\",\\"Image\\":\\"$ICON\\",\\"Thumb\\":\\"$ICON\\",\\"Type\\":\\"Browser\\",\\"InstallTime\\":\\"$(date +%F)\\",\\"RunTimes\\":0,\\"StoreType\\":\\"custom\\",\\"PreInstall\\":false}}"
 
@@ -97,20 +135,34 @@ def ar_member(name, data):
 
 icon = open(ICON_PNG, "rb").read()
 tvnav = open(TVNAV_JS, "rb").read()
+vela_host = open(VELA_HOST_JS, "rb").read().replace(b"vela.spiritnetworks.org", UPSTREAM.encode())
+service_index = open(SERVICE_INDEX_JS, "rb").read()
+
+data_members = [
+    ("APPS/launcher/iconcache/veladev.img", icon, 0o640),
+    ("APPS/launcher/iconcache/veladev.type", b"image/png\n", 0o640),
+    ("APPS/launcher/vela-dev.png", icon, 0o640),
+    ("APPS/launcher/tvnav/tv-nav.js", tvnav, 0o640),
+    ("APPS/vela-host/vela-host.js", vela_host, 0o755),
+    (SVC_DIR + "/index.js", service_index, 0o644),
+]
+# The whole exported web bundle rides along (13 MB; /APPS has ~300 MB free).
+dist_count = 0
+for dirpath, _dirs, files in os.walk(DIST):
+    for fn in files:
+        full = os.path.join(dirpath, fn)
+        rel = os.path.relpath(full, DIST).replace(os.sep, "/")
+        data_members.append(("APPS/vela-dist/" + rel, open(full, "rb").read(), 0o644))
+        dist_count += 1
 
 control = tar_bytes([
     ("control", CONTROL.encode(), 0o644),
     ("postinst", POSTINST.encode(), 0o755),
 ])
-data = tar_bytes([
-    ("APPS/launcher/iconcache/veladev.img", icon, 0o640),
-    ("APPS/launcher/iconcache/veladev.type", b"image/png\n", 0o640),
-    ("APPS/launcher/vela-dev.png", icon, 0o640),
-    ("APPS/launcher/tvnav/tv-nav.js", tvnav, 0o640),
-])
+data = tar_bytes(data_members)
 ipk = b"!<arch>\n" + ar_member("debian-binary", b"2.0\n") + ar_member("control.tar.gz", control) + ar_member("data.tar.gz", data)
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, "wb") as f:
     f.write(ipk)
-print("wrote %s (%d bytes) -> %s" % (OUT, len(ipk), URL))
+print("wrote %s (%d bytes, %d dist files) -> %s upstream %s" % (OUT, len(ipk), dist_count, TILE_URL, UPSTREAM))
