@@ -20,7 +20,9 @@ URL = sys.argv[1] if len(sys.argv) > 1 else "https://vela-dev.spiritnetworks.org
 ICON_URL = "http://127.0.0.1:8770/vela-dev.png"  # staged on-TV, matches vela/stremio tiles
 PKG = "vela-dev"
 OUT = os.path.join(HERE, "dist", "vela-dev.ipk")
-ICON_PNG = os.path.join(HERE, "..", "vela", "apps", "vela", "public", "vela-icon.png")
+# 256px copy kept in-repo: the 1024px source icon (223 KB) never painted on the
+# launcher while ~15 KB staged PNGs do — keep the tile image in the same league.
+ICON_PNG = os.path.join(HERE, "vela-dev.png")
 TVNAV_JS = os.path.join(HERE, "tv-nav.js")
 
 CONTROL = f"""Package: {PKG}
