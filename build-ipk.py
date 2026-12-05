@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Build vela-dev.ipk — a VIDAA package that registers the Vela tile.
+"""Build vela-dev.ipk — a VIDAA package that registers the Vela Dev tile.
 
 The ipk carries no app payload; its postinst merges one entry into
 /APPS/websdk/Appinfo.json (same thing install-vela.html does via HiUtils,
 but run as root at install time). Rebuild after changing TARGET_URL.
 
+NOTE: jq on the 75U67KAVT is a shared-lib build missing libjq.so.1 —
+this postinst deliberately uses only grep/sed/printf (busybox-safe).
+
 Usage: python build-ipk.py [target-url]   ->  dist/vela-dev.ipk
 """
-import io, json, os, sys, tarfile, time
+import io, os, sys, tarfile, time
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "https://vela-dev.spiritnetworks.org/vela?tv=1"
 ICON = URL.split("?")[0].rstrip("/") + "/vela-icon.png"
@@ -18,7 +21,7 @@ CONTROL = f"""Package: {PKG}
 Version: 1.0.0
 Architecture: all
 AppId: {PKG}
-AppName: Vela
+AppName: Vela Dev
 Section: ns
 Priority: optional
 Maintainer: vela-vidaa
@@ -31,27 +34,22 @@ Installed-Size: 1
 """
 
 POSTINST = f"""#!/bin/sh
-# Register the Vela browser-app entry in websdk/Appinfo.json.
-# jq exists at /usr/local/bin/jq on VIDAA; fall back to a fresh registry.
+# Register the Vela Dev browser-app entry in websdk/Appinfo.json.
+# No jq (broken on this unit) — grep/sed/printf only, idempotent.
 T=/APPS/websdk/Appinfo.json
-JQ=/usr/local/bin/jq
 ID={PKG}
 URL='{URL}'
 ICON='{ICON}'
+ENTRY="{{\\"Id\\":\\"$ID\\",\\"AppName\\":\\"Vela Dev\\",\\"Title\\":\\"Vela Dev\\",\\"URL\\":\\"$URL\\",\\"StartCommand\\":\\"$URL\\",\\"IconURL\\":\\"$ICON\\",\\"Icon_96\\":\\"$ICON\\",\\"Image\\":\\"$ICON\\",\\"Thumb\\":\\"$ICON\\",\\"Type\\":\\"Browser\\",\\"InstallTime\\":\\"$(date +%F)\\",\\"RunTimes\\":0,\\"StoreType\\":\\"custom\\",\\"PreInstall\\":false}}"
+
+grep -q "\\"Id\\":\\"$ID\\"" "$T" 2>/dev/null && exit 0
 cp -f "$T" "$T.vela.bak" 2>/dev/null
-if [ -f "$T" ] && "$JQ" -e '.AppInfo' "$T" >/dev/null 2>&1; then
-  "$JQ" --arg id "$ID" --arg url "$URL" --arg icon "$ICON" '
-    .AppInfo = ([.AppInfo[] | select(.Id != $id)] + [{{
-      Id:$id, AppName:"Vela", Title:"Vela", URL:$url, StartCommand:$url,
-      IconURL:$icon, Icon_96:$icon, Image:$icon, Thumb:$icon,
-      Type:"Browser", InstallTime:(now|todate|.[0:10]), RunTimes:0,
-      StoreType:"custom", PreInstall:false }}])' "$T" > "$T.new" \
-    && cat "$T.new" > "$T" && rm -f "$T.new"
+if grep -q '"AppInfo":\\[' "$T" 2>/dev/null && grep -q ']}}[[:space:]]*$' "$T"; then
+  sed "s|]}}[[:space:]]*$|,$ENTRY]}}|" "$T" > "$T.new" \
+    && [ -s "$T.new" ] && cat "$T.new" > "$T" && rm -f "$T.new"
 else
-  printf '{{"AppInfo":[{{"Id":"%s","AppName":"Vela","Title":"Vela","URL":"%s","StartCommand":"%s","IconURL":"%s","Icon_96":"%s","Image":"%s","Thumb":"%s","Type":"Browser","InstallTime":"%s","RunTimes":0,"StoreType":"custom","PreInstall":false}}]}}' \
-    "$ID" "$URL" "$URL" "$ICON" "$ICON" "$ICON" "$ICON" "$(date +%F)" > "$T"
+  printf '{{"AppInfo":[%s]}}\\n' "$ENTRY" > "$T"
 fi
-# registry is owned by the phoenix user — keep it that way
 chown UhisPhoenix:713 "$T" 2>/dev/null
 chmod 660 "$T" 2>/dev/null
 exit 0
