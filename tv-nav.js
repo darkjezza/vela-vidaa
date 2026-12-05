@@ -7,9 +7,12 @@
  * Behaviour:
  *   - Arrow keys      move a visible focus ring between clickable elements
  *   - OK / Enter      clicks the focused element (types into real inputs)
- *   - Back            history.back() — VIDAA sends 461, some builds 8/10009
+ *   - Back            history.back() — VIDAA sends 461, some builds 8/10009;
+ *                     at the root page the event passes through so the TV can
+ *                     exit to the launcher. Escape works too (desktop testing).
  *   - Focus auto-follows DOM changes (MutationObserver)
  *   - Scroll containers follow the focused element
+ *   - Open modal dialogs ([aria-modal="true"], role="alertdialog") trap focus
  *
  * Enable: VIDAA/SmartTV user agents get it automatically; anything else can
  * force it with ?tv=1 or flip localStorage.vela_tv_nav = "1". On desktop a
@@ -61,10 +64,20 @@
     return true;
   }
 
+  // When a modal dialog is open, focus is trapped inside it.
+  function modalRoot() {
+    var mods = document.querySelectorAll('[aria-modal="true"],[role="alertdialog"]');
+    for (var i = mods.length - 1; i >= 0; i--) if (focusable(mods[i])) return mods[i];
+    return null;
+  }
+
   function candidates() {
+    var modal = modalRoot();
     var all = document.querySelectorAll(FOCUSABLE), out = [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
+      if (modal && !modal.contains(el)) continue;
+      if (el.closest('[aria-hidden="true"],[inert]')) continue;
       // Skip elements buried under a focusable ancestor — the ancestor owns the click.
       var p = el.parentElement, nested = false;
       while (p) { if (p.matches && p.matches(FOCUSABLE) && focusable(p)) { nested = true; break; } p = p.parentElement; }
@@ -91,7 +104,9 @@
     var overlap = dir === 'left' || dir === 'right'
       ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
       : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
-    return primary + secondary * 2 - overlap * 3;
+    // Floor at 0.5: overlap must never reject a candidate that IS in the
+    // direction — -1 is reserved for "not in this direction" only.
+    return Math.max(primary + secondary * 2 - overlap * 3, 0.5);
   }
 
   function nearest(dir) {
@@ -136,24 +151,35 @@
   }
 
   var held = {};
-  document.addEventListener('keyup', function (e) { held[e.keyCode || e.which] = false; }, true);
+  document.addEventListener('keyup', function (e) { held[e.keyCode || e.which || e.key] = false; }, true);
   window.addEventListener('blur', function () { held = {}; }, true);
-  document.addEventListener('keydown', function (e) {
+  // keyCode covers VIDAA's CEF; e.key is the fallback for newer engines.
+  var KEY_DIR = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' };
+  function dirOf(e) { return DIR[e.keyCode || e.which] || KEY_DIR[e.key] || null; }
+  function isBack(e) {
     var code = e.keyCode || e.which;
+    return !!(BACK_CODES[code] || e.key === 'Escape' || e.key === 'BrowserBack' || e.key === 'GoBack');
+  }
+
+  document.addEventListener('keydown', function (e) {
+    // Fully inert until a TV is detected: native arrows, Enter and Back untouched.
+    if (!enabled) return;
+    var code = e.keyCode || e.which || e.key;
     // One action per physical press: this CEF build does not set e.repeat,
     // so held keys arrive as fresh keydowns. Ignore the key until keyup.
     if (held[code]) { e.preventDefault(); return; }
     held[code] = true;
-    if (BACK_CODES[code]) {
-      // In a text field, Back is the browser/OS's job (IME close); elsewhere it exits.
+    if (isBack(e)) {
+      // In a text field, Back is the browser/OS's job (IME close).
       if (isTextInput(document.activeElement)) return;
-      e.preventDefault();
-      if (history.length > 1) history.back(); else if (document.activeElement) document.activeElement.blur();
+      if (history.length > 1) { e.preventDefault(); history.back(); }
+      // At the root page, let the event through so VIDAA can exit to the launcher.
       return;
     }
-    var dir = DIR[code];
-    if (!dir) { if (code === 13) { e.preventDefault(); clickFocused(); } return; }
-    if (!enabled) { enabled = true; e.preventDefault(); focus(firstFocusable()); return; }
+    var dir = dirOf(e);
+    var isOk = code === 13 || e.key === 'Enter';
+    if (!dir && !isOk) return;
+    if (isOk) { if (current) { e.preventDefault(); clickFocused(); } return; }
     e.preventDefault();
     if (!current || !document.contains(current)) { focus(firstFocusable()); return; }
     // Inside text inputs, Left/Right edit the caret; Up/Down leave the field.
@@ -161,9 +187,19 @@
     focus(nearest(dir) || current);
   }, true);
 
-  // Refocus if the focused node was re-rendered away (RN-web swaps nodes often).
+  // Refocus if the focused node was re-rendered away (RN-web swaps nodes often),
+  // or if a modal opened over it.
   new MutationObserver(function () {
-    if (!enabled) return;
-    if (current && (!document.contains(current) || !focusable(current))) focus(firstFocusable());
-  }).observe(document.documentElement, { childList: true, subtree: true });
+    if (!enabled || !current) return;
+    var modal = modalRoot();
+    if (!document.contains(current) || !focusable(current)
+        || current.closest('[aria-hidden="true"],[inert]')
+        || (modal && !modal.contains(current))) {
+      focus(firstFocusable());
+    }
+  }).observe(document.documentElement, {
+    childList: true, subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'inert', 'aria-modal', 'aria-hidden', 'tabindex']
+  });
 })();

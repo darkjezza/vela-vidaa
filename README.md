@@ -12,20 +12,25 @@ Drop a `<script>` tag into any page and the D-pad works:
   (`a`, `button`, `role="button"`, `role="link"`, `role="tab"`, `input`,
   `select`, `textarea`, `[tabindex]`, `[data-tv-focusable]`)
 - **OK / Enter** clicks the focused element
-- **Back** maps to `history.back()` — VIDAA sends keyCode 461; 8 and 10009
-  are handled too
+- **Back** maps to `history.back()` — VIDAA sends keyCode 461; 8, 10009
+  and `Escape`/`BrowserBack` are handled too. At the root history entry
+  the key passes through so the TV can exit to the launcher
 - Focus survives re-renders (MutationObserver re-seats it), scroll
   containers follow, and text inputs keep caret editing for Left/Right
+- Open modal dialogs (`[aria-modal="true"]`, `role="alertdialog"`) trap
+  focus; `aria-hidden`/`inert` subtrees are skipped
+- Held keys don't auto-repeat — this CEF build omits `e.repeat`, so
+  repeats are detected by "no keyup yet" instead
 - Auto-enables on VIDAA/Hisense/SmartTV user agents, `?tv=1` in the URL, or
-  `localStorage.vela_tv_nav = "1"`. Inert for desktop users — a plain arrow
-  press with no focus ring does nothing, so it is safe to ship always-on.
+  `localStorage.vela_tv_nav = "1"`. Fully inert for desktop users —
+  arrows, Enter and Back behave natively, so it is safe to ship always-on.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
 | `tv-nav.js` | the navigation engine — the only file a host page needs |
-| `index.html` | test bench: an 8-tile grid to verify navigation on the TV |
+| `index.html` | test bench: tile grid + text input + modal dialog, to verify navigation on the TV |
 
 ## Integrating into Vela
 
@@ -50,3 +55,14 @@ onClick handlers are invisible to it.
 Serve this folder on the LAN (`npx serve .` / `python -m http.server`) and
 open `index.html` on the TV — arrows should move a white ring, OK clicks a
 tile (see the log line), Back returns to the launcher.
+
+Things to exercise:
+
+- Grid: every arrow moves to the adjacent tile
+- Search input: Left/Right move the text caret, Up/Down leave the field
+- Settings tile opens a modal — focus jumps inside and cannot escape
+  until Save/Cancel closes it
+- Held arrow = one move, not a stream (key-repeat suppression)
+
+Bump the `?v=N` on the script tag after changing `tv-nav.js` — the VIDAA
+webview caches aggressively.
