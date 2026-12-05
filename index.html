@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vela VIDAA — nav test bench</title>
+<script src="tv-nav.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; background: #0b0d10; color: #f5f5f7; font-family: Arial, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 24px 40px 8px; font-size: 28px; }
+  header small { color: #9a9aa3; font-size: 16px; margin-left: 16px; }
+  main { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; padding: 24px 40px 40px; align-content: start; }
+  .tile { background: #1c1f26; border-radius: 12px; padding: 48px 20px; text-align: center; font-size: 22px; cursor: pointer; }
+  .tile:hover { background: #262b35; }
+  #log { position: fixed; left: 40px; bottom: 20px; color: #9a9aa3; font-size: 15px; }
+</style>
+</head>
+<body>
+<header>Vela VIDAA — D-pad test bench<small>arrows move · OK clicks · Back goes back</small></header>
+<main>
+  <div class="tile" role="button" tabindex="0">Movies</div>
+  <div class="tile" role="button" tabindex="0">Shows</div>
+  <div class="tile" role="button" tabindex="0">Live TV</div>
+  <div class="tile" role="button" tabindex="0">Music</div>
+  <div class="tile" role="button" tabindex="0">Favorites</div>
+  <div class="tile" role="button" tabindex="0">Continue</div>
+  <div class="tile" role="button" tabindex="0">Search</div>
+  <div class="tile" role="button" tabindex="0">Settings</div>
+</main>
+<div id="log">waiting for input…</div>
+<script>
+  document.querySelectorAll('.tile').forEach(function (t) {
+    t.addEventListener('click', function () {
+      document.getElementById('log').textContent = 'clicked: ' + t.textContent;
+    });
+  });
+</script>
+</body>
+</html>
