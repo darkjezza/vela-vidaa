@@ -135,8 +135,15 @@
     else current.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }
 
+  var held = {};
+  document.addEventListener('keyup', function (e) { held[e.keyCode || e.which] = false; }, true);
+  window.addEventListener('blur', function () { held = {}; }, true);
   document.addEventListener('keydown', function (e) {
     var code = e.keyCode || e.which;
+    // One action per physical press: this CEF build does not set e.repeat,
+    // so held keys arrive as fresh keydowns. Ignore the key until keyup.
+    if (held[code]) { e.preventDefault(); return; }
+    held[code] = true;
     if (BACK_CODES[code]) {
       // In a text field, Back is the browser/OS's job (IME close); elsewhere it exits.
       if (isTextInput(document.activeElement)) return;
