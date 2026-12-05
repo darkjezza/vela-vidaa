@@ -24,11 +24,15 @@
   if (window.__velaTvNav) return;
   window.__velaTvNav = true;
 
+  // tabindex="-1" is excluded: it marks programmatic-only focus targets — landmark
+  // containers like RN-web's <main tabindex="-1"> — which would otherwise swallow
+  // every control inside them via the nested-ancestor skip, and win firstFocusable
+  // by sheer area with an invisible full-screen ring.
   var FOCUSABLE = [
     'a[href]', 'button', '[role="button"]', '[role="link"]', '[role="tab"]',
     '[role="menuitem"]', '[role="option"]', '[role="switch"]', '[role="checkbox"]',
     '[role="radio"]', '[role="slider"]', 'input', 'select', 'textarea',
-    '[tabindex]', '[data-tv-focusable]'
+    '[tabindex]:not([tabindex="-1"])', '[data-tv-focusable]'
   ].join(',');
   var CLS = 'vela-tv-focus';
   var BACK_CODES = { 8: 1, 461: 1, 10009: 1 };
