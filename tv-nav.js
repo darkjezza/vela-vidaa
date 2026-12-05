@@ -180,10 +180,10 @@
     var isOk = code === 13 || e.key === 'Enter';
     if (!dir && !isOk) return;
     if (isOk) { if (current) { e.preventDefault(); clickFocused(); } return; }
-    e.preventDefault();
-    if (!current || !document.contains(current)) { focus(firstFocusable()); return; }
+    if (!current || !document.contains(current)) { e.preventDefault(); focus(firstFocusable()); return; }
     // Inside text inputs, Left/Right edit the caret; Up/Down leave the field.
     if (isTextInput(current) && (dir === 'left' || dir === 'right')) return;
+    e.preventDefault();
     focus(nearest(dir) || current);
   }, true);
 
@@ -200,6 +200,6 @@
   }).observe(document.documentElement, {
     childList: true, subtree: true,
     attributes: true,
-    attributeFilter: ['class', 'style', 'hidden', 'inert', 'aria-modal', 'aria-hidden', 'tabindex']
+    attributeFilter: ['class', 'style', 'hidden', 'inert', 'aria-modal', 'aria-hidden', 'tabindex', 'disabled', 'aria-disabled']
   });
 })();
