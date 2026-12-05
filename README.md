@@ -50,6 +50,26 @@ That is the whole integration. Make sure clickable things are semantic
 (`role="button"`, `tabindex="0"`, or real elements) — divs with only
 onClick handlers are invisible to it.
 
+## Installing on the TV (rooted)
+
+`build-ipk.py` produces `dist/vela-dev.ipk` — a VIDAA package whose
+postinst registers the **Vela** tile in `/APPS/websdk/Appinfo.json`,
+pointing at `https://vela-dev.spiritnetworks.org/vela?tv=1`. Rebuild with
+a different URL via `python build-ipk.py <url>`.
+
+```sh
+scp -P 2222 dist/vela-dev.ipk root@<tv>:/tmp/
+ssh -p 2222 root@<tv> 'opkg --force-reinstall install /tmp/vela-dev.ipk'
+```
+
+(Or push the file through the alvidda `server/tv` exec channel and run the
+same opkg line. If opkg ever rejects the unsigned package, the vendor
+path `/usr/local/scripts/ipk_install.sh /tmp/vela-dev.ipk` is the
+alternative.) Restart the TV if the tile doesn't show immediately.
+
+Without root, open `https://vela-dev.spiritnetworks.org/vela/install-vela`
+in the TV's browser instead — same registry entry via the HiUtils bridge.
+
 ## Testing on the TV
 
 Serve this folder on the LAN (`npx serve .` / `python -m http.server`) and
